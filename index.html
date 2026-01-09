@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cobra Kai: Multiplayer Command</title>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+    <style>
+        :root {
+            --ck-gold: #d4af37;
+            --ck-red: #b22222;
+            --ck-black: #0a0a0a;
+            --ck-gray: #1a1a1a;
+            --ck-blue: #3498db;
+        }
+
+        body {
+            background-color: var(--ck-black); color: white;
+            font-family: 'Arial Black', sans-serif;
+            display: flex; flex-direction: column; align-items: center;
+            margin: 0; padding: 10px; overflow-x: hidden;
+        }
+
+        h1 { color: var(--ck-gold); text-transform: uppercase; margin: 5px 0; letter-spacing: 2px; font-size: 1.8rem;}
+        
+        .top-bar {
+            display: grid; grid-template-columns: 1.2fr 180px 120px 120px 120px 220px; gap: 15px;
+            background: var(--ck-gray); padding: 15px; border: 2px solid var(--ck-gold);
+            margin-bottom: 20px; width: 98%; align-items: center;
+        }
+
+        .identity-box { border: 2px solid var(--ck-red); padding: 5px; background: #000; }
+        .identity-box label { font-size: 0.6rem; color: var(--ck-red); display: block; text-align: center; }
+
+        select {
+            background: #000; color: white; border: 1px solid var(--ck-gold);
+            padding: 5px; font-family: 'Arial Black', sans-serif; text-transform: uppercase; width: 100%;
+        }
+
+        .pile {
+            width: 100px; height: 80px; border-radius: 8px;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            cursor: pointer; transition: 0.3s; text-align: center; font-size: 0.6rem; border-width: 3px; border-style: solid;
+        }
+        .attack-pile { border-color: var(--ck-red); color: var(--ck-red); }
+        .defense-pile { border-color: var(--ck-blue); color: var(--ck-blue); }
+        .discard-pile { border-color: #555; background: #111; color: #777; }
+        .pile.drag-over { background: rgba(255,255,255,0.2); transform: scale(1.1); }
+
+        .dashboard { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; width: 98%; margin-bottom: 50px; }
+        .grid-wrapper { background: #111; padding: 10px; border: 2px solid #333; display: flex; flex-direction: column; align-items: center; position: relative; }
+        .grid-wrapper.active-view { border-color: var(--ck-gold); box-shadow: 0 0 10px var(--ck-gold); }
+
+        .team-input { background: #000; border: none; border-bottom: 2px solid var(--ck-red); color: var(--ck-gold); text-align: center; font-size: 0.8rem; width: 100%; margin-bottom: 8px; }
+
+        .grid-container { display: grid; grid-template-columns: 18px 1fr; grid-template-rows: 18px 1fr; gap: 1px; }
+        .x-labels, .y-labels { color: var(--ck-gold); font-size: 0.6rem; text-align: center; line-height: 18px; display: grid; }
+        .x-labels { grid-template-columns: repeat(10, 18px); }
+        .y-labels { grid-template-rows: repeat(10, 18px); }
+
+        .grid { display: grid; grid-template-columns: repeat(10, 18px); grid-template-rows: repeat(10, 18px); gap: 1px; background: var(--ck-gold); }
+        .cell { width: 18px; height: 18px; background: var(--ck-black); cursor: crosshair; }
+        .cell.ship { background: #555; }
+        .cell.hit { background: var(--ck-red); }
+        .cell.miss { background: #2c3e50; }
+
+        .arsenal-list { display: flex; flex-wrap: wrap; gap: 4px; min-height: 35px; width: 100%; justify-content: center; margin-top: 5px; }
+        .arsenal-item { background: #444; color: #aaa; font-size: 0.45rem; padding: 3px 6px; border-radius: 2px; cursor: grab; text-transform: uppercase; border: 1px solid #666; font-style: italic; }
+
+        #card-modal { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #000; border: 4px solid var(--ck-gold); padding: 30px; z-index: 2000; text-align: center; }
+        .tool { background: #000; color: var(--ck-gold); border: 1px solid var(--ck-gold); padding: 5px 10px; cursor: pointer; text-transform: uppercase; font-size: 0.7rem; }
+        .tool-active { background: var(--ck-red); color: white; }
+        
+        #master-reset-btn { display: none; width: 100%; margin-top: 5px; background: var(--ck-red); color: white; border: none; font-size: 0.6rem; cursor: pointer; padding: 5px; }
+    </style>
+</head>
+<body>
+
+    <h1>COBRA KAI COMMAND</h1>
+    
+    <div class="top-bar">
+        <div class="controls">
+            <button class="tool tool-active" onclick="setMode('ship', this)">Ship</button>
+            <button class="tool" onclick="setMode('hit', this)">Strike</button>
+            <button class="tool" onclick="setMode('miss', this)">Miss</button>
+            <button class="tool" onclick="setMode('erase', this)">Erase</button>
+        </div>
+
+        <div class="identity-box">
+            <label>SENSEI TARGET</label>
+            <select id="draw-target">
+                <option value="1">PLAYER 1</option><option value="2">PLAYER 2</option>
+                <option value="3">PLAYER 3</option><option value="4">PLAYER 4</option>
+                <option value="5">PLAYER 5</option><option value="6">PLAYER 6</option>
+                <option value="7">PLAYER 7</option><option value="8">PLAYER 8</option>
+            </select>
+        </div>
+
+        <div id="atk-pile-ui" class="pile attack-pile" onclick="directDraw('attack')" ondragover="event.preventDefault(); this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="handleReturn(event, 'attack')">
+            <span id="atk-count">25</span>
+            <div style="font-weight:bold;">ATTACK</div>
+        </div>
+
+        <div id="def-pile-ui" class="pile defense-pile" onclick="directDraw('defense')" ondragover="event.preventDefault(); this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="handleReturn(event, 'defense')">
+            <span id="def-count">25</span>
+            <div style="font-weight:bold;">DEFENSE</div>
+        </div>
+
+        <div class="pile discard-pile" id="discard-pile" ondragover="event.preventDefault(); this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="handleDiscard(event)">
+            <div style="font-weight:bold;">DISCARD</div>
+        </div>
+
+        <div class="identity-box" style="border-color: var(--ck-gold);">
+            <label style="color:var(--ck-gold)">VIEWING AS:</label>
+            <select id="current-identity" onchange="updateViewAndUI()">
+                <option value="master">SENSEI (MASTER)</option>
+                <option value="1">PLAYER 1</option><option value="2">PLAYER 2</option>
+                <option value="3">PLAYER 3</option><option value="4">PLAYER 4</option>
+                <option value="5">PLAYER 5</option><option value="6">PLAYER 6</option>
+                <option value="7">PLAYER 7</option><option value="8">PLAYER 8</option>
+            </select>
+            <button id="master-reset-btn" onclick="resetFullGame()">RESET ALL BOARDS</button>
+        </div>
+    </div>
+
+    <div class="dashboard" id="game-dashboard"></div>
+
+    <div id="card-modal">
+        <div id="modal-type-label" style="font-size: 0.6rem; font-weight: bold; margin-bottom: 5px;"></div>
+        <h2 id="modal-name"></h2>
+        <p id="modal-desc"></p>
+        <button onclick="closeModal()">SENSEI UNDERSTOOD</button>
+    </div>
+
+    <script>
+        // === PASTE YOUR CONFIG HERE ===
+        const firebaseConfig = {
+            apiKey: "YOUR_API_KEY",
+            databaseURL: "YOUR_DATABASE_URL",
+            projectId: "YOUR_PROJECT_ID",
+        };
+        // ==============================
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database().ref('cobra-kai-game');
+
+        let currentMode = 'ship';
+        const atkNames = ["Cobra Strike", "Sweep Leg", "Iron Fist", "Snake Bite", "Crane Kick"];
+        const defNames = ["Miyagi Mist", "Wax On", "Bonsai Shield", "Evasive Spin", "Stone Wall"];
+
+        // Init Game if empty
+        db.on('value', (snapshot) => {
+            const data = snapshot.val();
+            if (!data) {
+                let initialPlayers = {};
+                for(let i=1; i<=8; i++) {
+                    initialPlayers[i] = { name: `Player ${i}`, cells: Array(100).fill('empty'), arsenal: [] };
+                }
+                db.set({ players: initialPlayers, atkCount: 25, defCount: 25 });
+            } else {
+                renderAll(data.players);
+                document.getElementById('atk-count').innerText = data.atkCount || 25;
+                document.getElementById('def-count').innerText = data.defCount || 25;
+            }
+        });
+
+        function renderAll(playersData) {
+            const dashboard = document.getElementById('game-dashboard');
+            const viewer = document.getElementById('current-identity').value;
+            dashboard.innerHTML = '';
+            const xLabels = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
+
+            for (let i = 1; i <= 8; i++) {
+                const p = playersData[i];
+                const wrapper = document.createElement('div');
+                wrapper.className = `grid-wrapper ${viewer == i || viewer == 'master' ? 'active-view' : ''}`;
+                
+                wrapper.innerHTML = `
+                    <input class="team-input" value="${p.name}" onchange="updateName(${i}, this.value)">
+                    <div class="grid-container">
+                        <div class="corner"></div><div class="x-labels">${xLabels.map(l=>`<div>${l}</div>`).join('')}</div>
+                        <div class="y-labels">${[...Array(10)].map((_,y)=>`<div>${y+1}</div>`).join('')}</div>
+                        <div class="grid" id="grid-${i}"></div>
+                    </div>
+                    <div class="arsenal-list"></div>
+                `;
+                
+                const grid = wrapper.querySelector('.grid');
+                p.cells.forEach((status, index) => {
+                    const cell = document.createElement('div');
+                    cell.className = `cell ${status !== 'empty' ? status : ''}`;
+                    cell.onclick = () => db.child(`players/${i}/cells/${index}`).set(currentMode);
+                    grid.appendChild(cell);
+                });
+
+                const ars = wrapper.querySelector('.arsenal-list');
+                if (p.arsenal) {
+                    Object.keys(p.arsenal).forEach(cardId => {
+                        const card = p.arsenal[cardId];
+                        const item = document.createElement('div');
+                        item.className = 'arsenal-item';
+                        item.innerText = (viewer == i || viewer == 'master') ? card.name : "SECRET MOVE";
+                        item.draggable = true;
+                        item.onclick = () => { if(viewer == i || viewer == 'master') showCard(card); };
+                        item.ondragstart = (e) => { 
+                            e.dataTransfer.setData("cardId", cardId); 
+                            e.dataTransfer.setData("pId", i);
+                            e.dataTransfer.setData("type", card.type);
+                            e.dataTransfer.setData("name", card.name);
+                            e.target.id = "dragging-item";
+                        };
+                        ars.appendChild(item);
+                    });
+                }
+                dashboard.appendChild(wrapper);
+            }
+        }
+
+        function updateName(pId, val) { db.child(`players/${pId}/name`).set(val); }
+
+        function directDraw(type) {
+            const pId = document.getElementById('draw-target').value;
+            const names = type === 'attack' ? atkNames : defNames;
+            const name = names[Math.floor(Math.random()*names.length)];
+            const countKey = type === 'attack' ? 'atkCount' : 'defCount';
+            
+            db.child(countKey).get().then(snap => {
+                let count = snap.val() || 25;
+                if(count <= 0) { db.child(countKey).set(25); count = 25; }
+                db.child(countKey).set(count - 1);
+                db.child(`players/${pId}/arsenal`).push().set({ name: name, desc: `Tactical ${type} maneuver.`, type: type === 'attack' ? 'atk' : 'def' });
+            });
+        }
+
+        function handleReturn(ev, pileType) {
+            ev.preventDefault();
+            const pId = ev.dataTransfer.getData("pId");
+            const cardId = ev.dataTransfer.getData("cardId");
+            const cardType = ev.dataTransfer.getData("type");
+            const targetType = pileType === 'attack' ? 'atk' : 'def';
+
+            if (cardType === targetType) {
+                db.child(`players/${pId}/arsenal/${cardId}`).remove();
+                const countKey = pileType === 'attack' ? 'atkCount' : 'defCount';
+                db.child(countKey).get().then(snap => db.child(countKey).set((snap.val() || 0) + 1));
+            } else { alert("WRONG DOJO!"); }
+            document.querySelectorAll('.pile').forEach(p => p.classList.remove('drag-over'));
+        }
+
+        function handleDiscard(ev) {
+            const pId = ev.dataTransfer.getData("pId");
+            const cardId = ev.dataTransfer.getData("cardId");
+            if(cardId) db.child(`players/${pId}/arsenal/${cardId}`).remove();
+            document.getElementById('discard-pile').classList.remove('drag-over');
+        }
+
+        function resetFullGame() {
+            if(confirm("CLEANSE THE DOJO?")) {
+                let r = {};
+                for(let i=1; i<=8; i++) r[i] = { name: `Player ${i}`, cells: Array(100).fill('empty'), arsenal: [] };
+                db.update({ players: r, atkCount: 25, defCount: 25 });
+            }
+        }
+
+        function updateViewAndUI() {
+            const v = document.getElementById('current-identity').value;
+            document.getElementById('master-reset-btn').style.display = (v === 'master') ? 'block' : 'none';
+            db.child('players').get().then(snap => renderAll(snap.val()));
+        }
+
+        function setMode(mode, btn) {
+            currentMode = mode;
+            document.querySelectorAll('.tool').forEach(b => b.classList.remove('tool-active'));
+            btn.classList.add('tool-active');
+        }
+
+        function showCard(card) {
+            const m = document.getElementById('card-modal');
+            document.getElementById('modal-name').innerText = card.name;
+            document.getElementById('modal-desc').innerText = card.desc;
+            const lbl = document.getElementById('modal-type-label');
+            lbl.innerText = card.type === 'atk' ? "ATTACK" : "DEFENSE";
+            lbl.style.color = card.type === 'atk' ? 'var(--ck-red)' : 'var(--ck-blue)';
+            m.style.display = 'block';
+        }
+
+        function closeModal() { document.getElementById('card-modal').style.display = 'none'; }
+    </script>
+</body>
+</html>
